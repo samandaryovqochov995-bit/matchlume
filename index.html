@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Matchlume</title>
+<meta name="description" content="Matchlume — live scores, tournaments and sports news in real time.">
+<meta name="theme-color" content="#0a5cff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Matchlume">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<a class="skip" href="#view">Skip</a>
+
+<header class="bar">
+  <button class="iconbtn" id="menuBtn" type="button" aria-controls="drawer" aria-expanded="false" data-ia="menu">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+  </button>
+  <a class="logo" href="#live" aria-label="Matchlume">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#0a5cff"/><path d="M16 5l6 11-6 11-6-11z" fill="#fff"/><circle cx="16" cy="16" r="3.2" fill="#0a5cff"/></svg>
+    <span>Matchlume</span>
+  </a>
+  <nav class="topnav" id="topnav" aria-label="main"></nav>
+  <a class="iconbtn avatar" id="avatarBtn" href="#profile" data-ia="nav_profile">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4"/><path d="M4 20.5c1.6-3.6 4.6-5.3 8-5.3s6.4 1.7 8 5.3"/></svg>
+    <b id="avatarTxt" hidden></b>
+  </a>
+</header>
+
+<div class="scrim" id="scrim" hidden></div>
+<aside class="drawer" id="drawer" aria-hidden="true" inert>
+  <div class="drawer-head">
+    <strong>Matchlume</strong>
+    <button class="iconbtn" id="closeBtn" type="button" data-ia="close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <nav class="drawer-nav" id="drawerNav"></nav>
+  <div class="drawer-sec">
+    <label class="lbl" for="langSel" data-i="language"></label>
+    <select id="langSel"></select>
+    <span class="lbl" data-i="theme"></span>
+    <div class="seg" id="themeSeg" role="radiogroup"></div>
+    <button class="btn wide" id="installBtn" type="button" hidden data-i="install"></button>
+  </div>
+  <p class="drawer-foot" data-i="footer"></p>
+</aside>
+
+<div class="banner" id="offlineBanner" hidden data-i="offline"></div>
+<main id="view" tabindex="-1"></main>
+
+<nav class="tabbar" id="tabbar" aria-label="tabs"></nav>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="i18n.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
