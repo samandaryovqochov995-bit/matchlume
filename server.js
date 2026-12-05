@@ -220,19 +220,21 @@ const SPORTS = {
   baseball: { host: 'v1.baseball.api-sports.io', path: d => `games?date=${d}` },
   americanfootball: { host: 'v1.american-football.api-sports.io', path: d => `games?date=${d}` },
 };
+const CODE = { football: 'fb', basketball: 'bk', hockey: 'hk', volleyball: 'vb', handball: 'hb', rugby: 'rg', baseball: 'bs', americanfootball: 'af' };
+const CODE_SPORT = Object.fromEntries(Object.entries(CODE).map(([k, v]) => [v, k]));
 const PRE = new Set(['NS', 'TBD', 'TBA']);
 const POST = new Set(['FT', 'AET', 'PEN', 'AOT', 'AP', 'AWD', 'WO', 'CANC', 'ABD', 'PST', 'POST', 'AW', 'SUSP']);
 const num = v => (typeof v === 'number' ? v : (v && typeof v.total === 'number' ? v.total : null));
 function normalize(sport, x) {
   if (sport === 'football') {
     const st = x.fixture?.status || {};
-    return { id: `f${x.fixture?.id}`, sport, league: x.league?.name || '', country: x.league?.country || '', leagueLogo: x.league?.logo || '',
+    return { id: `fb-${x.fixture?.id}`, sport, league: x.league?.name || '', country: x.league?.country || '', leagueLogo: x.league?.logo || '',
       home: x.teams?.home?.name || '', away: x.teams?.away?.name || '', homeLogo: x.teams?.home?.logo || '', awayLogo: x.teams?.away?.logo || '',
       hs: x.goals?.home ?? null, as: x.goals?.away ?? null, short: st.short || '', elapsed: st.elapsed ?? null, start: x.fixture?.date || '',
       state: PRE.has(st.short) ? 'pre' : POST.has(st.short) ? 'post' : 'live' };
   }
   const st = x.status || {};
-  return { id: `${sport[0]}${x.id}`, sport, league: x.league?.name || '', country: x.country?.name || x.league?.country?.name || '', leagueLogo: x.league?.logo || '',
+  return { id: `${CODE[sport]}-${x.id}`, sport, league: x.league?.name || '', country: x.country?.name || x.league?.country?.name || '', leagueLogo: x.league?.logo || '',
     home: x.teams?.home?.name || '', away: x.teams?.away?.name || '', homeLogo: x.teams?.home?.logo || '', awayLogo: x.teams?.away?.logo || '',
     hs: num(x.scores?.home), as: num(x.scores?.away), short: st.short || '', elapsed: st.timer ?? null, start: x.date || '',
     state: PRE.has(st.short) ? 'pre' : POST.has(st.short) ? 'post' : 'live' };
@@ -257,6 +259,59 @@ async function apiSports(sport, query) {
   return (j.response || []).map(x => normalize(sport, x));
 }
 const todayUTC = () => new Date().toISOString().slice(0, 10);
+function periodsOf(x) {
+  const out = [];
+  if (x.periods && typeof x.periods === 'object') {
+    for (const [k, v] of Object.entries(x.periods)) {
+      if (v == null) continue;
+      if (typeof v === 'string' && /^\d+-\d+$/.test(v)) { const [h, a] = v.split('-'); out.push({ name: k, h: +h, a: +a }); }
+      else if (typeof v === 'object' && (v.home != null || v.away != null)) out.push({ name: k, h: v.home, a: v.away });
+    }
+  }
+  const hs = x.scores?.home, as = x.scores?.away;
+  if (!out.length && hs && typeof hs === 'object') {
+    for (const k of Object.keys(hs)) { if (k === 'total' || hs[k] == null) continue; if (typeof hs[k] === 'number') out.push({ name: k, h: hs[k], a: as?.[k] ?? null }); }
+    if (Array.isArray(hs.innings)) hs.innings.forEach((v, i) => out.push({ name: String(i + 1), h: v, a: as?.innings?.[i] ?? null }));
+  }
+  return out.slice(0, 20);
+}
+function detailOf(sport, x) {
+  const base = normalize(sport, x);
+  if (sport !== 'football') return { ...base, venue: x.venue || x.arena?.name || '', periods: periodsOf(x), events: [], stats: [], lineups: [] };
+  const hid = x.teams?.home?.id;
+  const side = id => (id === hid ? 'h' : 'a');
+  const stats = new Map();
+  (x.statistics || []).forEach(t => (t.statistics || []).forEach(st => {
+    if (!stats.has(st.type)) stats.set(st.type, [null, null]);
+    stats.get(st.type)[side(t.team?.id) === 'h' ? 0 : 1] = st.value;
+  }));
+  const pl = p => ({ n: p.player?.number ?? '', name: p.player?.name || '', pos: p.player?.pos || '' });
+  return { ...base, venue: [x.fixture?.venue?.name, x.fixture?.venue?.city].filter(Boolean).join(', '), referee: x.fixture?.referee || '',
+    ht: x.score?.halftime || null,
+    events: (x.events || []).map(e => ({ min: e.time?.elapsed ?? null, extra: e.time?.extra ?? null, side: side(e.team?.id), type: e.type || '', detail: e.detail || '', player: e.player?.name || '', assist: e.assist?.name || '' })),
+    stats: [...stats].map(([type, [h, a]]) => ({ type, h, a })),
+    lineups: (x.lineups || []).map(l => ({ side: side(l.team?.id), formation: l.formation || '', coach: l.coach?.name || '', xi: (l.startXI || []).map(pl), subs: (l.substitutes || []).map(pl) })),
+    periods: [] };
+}
+const matchCache = new Map();
+async function getMatch(sport, id) {
+  const key = sport + ':' + id, c = matchCache.get(key), now = Date.now();
+  if (c) {
+    const ttl = c.v.state === 'post' ? 24 * 3600e3 : c.v.state === 'pre' ? 30 * 60e3 : Math.max(60e3, CFG.scoresTtl);
+    if (now - c.t < ttl) return c;
+  }
+  const q = sport === 'football' ? `fixtures?id=${id}` : `games?id=${id}`;
+  const r = await fetch(`https://${SPORTS[sport].host}/${q}`, { headers: { 'x-apisports-key': CFG.apiSportsKey }, signal: AbortSignal.timeout(10000) });
+  if (!r.ok) { if (c) return c; throw new Error('upstream ' + r.status); }
+  const j = await r.json();
+  const errs = j.errors && (Array.isArray(j.errors) ? j.errors.length : Object.keys(j.errors).length);
+  if (errs || !j.response?.length) { if (c) return c; throw Object.assign(new Error('not found'), { nf: !errs }); }
+  const v = detailOf(sport, j.response[0]);
+  const entry = { t: now, v };
+  matchCache.set(key, entry);
+  if (matchCache.size > 2000) matchCache.delete(matchCache.keys().next().value);
+  return entry;
+}
 async function getScores(sport, date, live) {
   if (live && sport === 'football') return cached('live:football', CFG.scoresTtl, () => apiSports('football', SPORTS.football.live));
   const items = await cached(`d:${sport}:${date}`, date === todayUTC() ? CFG.scoresTtl : CFG.scoresTtl * 6, () => apiSports(sport, SPORTS[sport].path(date)));
@@ -425,6 +480,13 @@ async function api(req, res, url) {
     if (!CFG.apiSportsKey) return json(res, 503, { error: 'no_key' });
     try { const items = await getScores(sport, date, live); return json(res, 200, { provider: 'API-Sports', updated: cache.get(live && sport === 'football' ? 'live:football' : `d:${sport}:${date}`)?.t || Date.now(), items: items.slice(0, 500) }); }
     catch (e) { console.error('[scores]', e.message); return json(res, 502, { error: 'upstream' }); }
+  }
+  if (p === '/api/match' && m === 'GET') {
+    const mm = /^([a-z]{2})-(\d{1,12})$/.exec(url.searchParams.get('id') || '');
+    if (!mm || !CODE_SPORT[mm[1]]) return json(res, 400, { error: 'params' });
+    if (!CFG.apiSportsKey) return json(res, 503, { error: 'no_key' });
+    try { const e = await getMatch(CODE_SPORT[mm[1]], mm[2]); return json(res, 200, { provider: 'API-Sports', updated: e.t, item: e.v }); }
+    catch (e) { if (e.nf) return json(res, 404, { error: 'not_found' }); console.error('[match]', e.message); return json(res, 502, { error: 'upstream' }); }
   }
   if (p === '/api/leagues' && m === 'GET') {
     try { return json(res, 200, { provider: 'TheSportsDB', items: await getLeagues() }); }

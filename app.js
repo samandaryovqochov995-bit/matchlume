@@ -8,9 +8,11 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('ml_' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem('ml_' + k, JSON.stringify(v)); } catch {} }
 };
+const CODE = { football: 'fb', basketball: 'bk', hockey: 'hk', volleyball: 'vb', handball: 'hb', rugby: 'rg', baseball: 'bs', americanfootball: 'af' };
 const SPORTS = ['football', 'basketball', 'hockey', 'volleyball', 'handball', 'rugby', 'baseball', 'americanfootball'];
 const navLang = (navigator.language || 'en').slice(0, 2);
 const S = Object.assign({ lang: I[navLang] ? navLang : 'en', theme: 'auto', sport: 'football', h24: true, favLeagues: [] }, store.get('settings', {}));
+const seen = new Map();
 const st = { cfg: null, csrf: '', user: null, server: false, route: 'live', dayOff: 0, sport: S.sport, leagueFilter: '', newsSrc: 'all', leaguesQ: '', leaguesSport: 'all', timer: 0, es: null, deferredInstall: null };
 const T = k => (I[S.lang] && I[S.lang][k]) ?? I.en[k] ?? k;
 
@@ -61,7 +63,7 @@ function demoScores(sport, off, liveOnly) {
       const k = (i * 2 + li * 5 + sport.length) % DEMO_TEAMS.length;
       const max = sport === 'basketball' ? 110 : sport === 'americanfootball' ? 35 : sport === 'baseball' ? 9 : sport === 'handball' ? 32 : sport === 'rugby' ? 30 : 4;
       const sc = n => state === 'pre' ? null : (n * 7 + i * 3) % (max + 1);
-      items.push({ id: `${sport}${off}${li}${i}`, sport, league: lg, country: 'Demo', leagueLogo: '', home: DEMO_TEAMS[k], away: DEMO_TEAMS[(k + 5) % DEMO_TEAMS.length],
+      items.push({ id: `demo-${CODE[sport]}${off + 3}${li}${i}`, sport, league: lg, country: 'Demo', leagueLogo: '', home: DEMO_TEAMS[k], away: DEMO_TEAMS[(k + 5) % DEMO_TEAMS.length],
         homeLogo: '', awayLogo: '', hs: sc(i + 1), as: sc(i + 2), short: state === 'post' ? 'FT' : state === 'pre' ? 'NS' : '', elapsed: state === 'live' ? Math.max(1, Math.round((now - start) / 60e3)) : null, start: new Date(start).toISOString(), state });
     }
   });
@@ -133,6 +135,7 @@ function statusCell(m) {
 }
 const logo = (u, cls) => (safeUrl(u) ? `<img src="${safeUrl(u)}" alt="" loading="lazy" referrerpolicy="no-referrer" width="20" height="20">` : `<${cls || 'i'}></${cls || 'i'}>`);
 function matchesHtml(items) {
+  for (const m of items) { seen.set(m.id, m); if (seen.size > 3000) seen.delete(seen.keys().next().value); }
   const groups = new Map();
   for (const m of items) { const k = m.league + '|' + m.country; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(m); }
   const keys = [...groups.keys()].sort((a, b) => {
@@ -146,8 +149,8 @@ function matchesHtml(items) {
       <button class="star" type="button" data-fav="${esc(f.league)}" aria-pressed="${fav}" aria-label="${esc(T('favs'))}">${IC.star}</button></div>
       ${ms.sort((a, b) => (a.state === 'live' ? -1 : 0) - (b.state === 'live' ? -1 : 0) || String(a.start).localeCompare(String(b.start))).map(m => {
         const hw = m.hs != null && m.as != null && m.hs > m.as, aw = m.hs != null && m.as != null && m.as > m.hs;
-        return `<div class="m">${statusCell(m)}<div class="teams"><div class="team${hw ? ' win' : ''}">${logo(m.homeLogo)}<span>${esc(m.home)}</span></div><div class="team${aw ? ' win' : ''}">${logo(m.awayLogo)}<span>${esc(m.away)}</span></div></div>
-        <div class="sc${m.state === 'live' ? ' live' : ''}"><span>${m.hs ?? ''}</span><span>${m.as ?? ''}</span></div></div>`;
+        return `<a class="m" href="#m-${esc(m.id)}">${statusCell(m)}<div class="teams"><div class="team${hw ? ' win' : ''}">${logo(m.homeLogo)}<span>${esc(m.home)}</span></div><div class="team${aw ? ' win' : ''}">${logo(m.awayLogo)}<span>${esc(m.away)}</span></div></div>
+        <div class="sc${m.state === 'live' ? ' live' : ''}"><span>${m.hs ?? ''}</span><span>${m.as ?? ''}</span></div></a>`;
       }).join('')}</section>`;
   }).join('');
 }
@@ -221,6 +224,83 @@ async function viewNews() {
   }).join('')}</div>` : `<div class="empty">${esc(T('no_news'))}</div>`);
 }
 const errBlock = e => `<div class="empty"><p>${esc(e && e.code === 'rate' ? T('e_rate') : T('err_net'))}</p><button class="btn pri" type="button" data-retry>${esc(T('retry'))}</button></div>`;
+
+/* ---------- match details ---------- */
+const STATS_T = () => (I[S.lang] && I[S.lang]._stats) || {};
+const PER = { first: '1', second: '2', third: '3', fourth: '4', fifth: '5', quarter_1: 'Q1', quarter_2: 'Q2', quarter_3: 'Q3', quarter_4: 'Q4', over_time: 'OT', overtime: 'OT', penalties: 'SO' };
+function demoDetail(m) {
+  const ev = [];
+  if (m.state !== 'pre') {
+    for (let i = 0; i < (m.hs || 0) && i < 6; i++) ev.push({ min: 10 + i * 17, side: 'h', type: 'Goal', detail: 'Normal Goal', player: 'Player ' + (7 + i), assist: '' });
+    for (let i = 0; i < (m.as || 0) && i < 6; i++) ev.push({ min: 14 + i * 19, side: 'a', type: 'Goal', detail: 'Normal Goal', player: 'Player ' + (9 + i), assist: '' });
+    ev.push({ min: 33, side: 'a', type: 'Card', detail: 'Yellow Card', player: 'Player 4', assist: '' });
+    ev.push({ min: 61, side: 'h', type: 'subst', detail: 'Substitution 1', player: 'Player 11', assist: 'Player 19' });
+    ev.sort((x, y) => x.min - y.min);
+  }
+  const xi = s => Array.from({ length: 11 }, (_, i) => ({ n: i + 1, name: `${s} ${i + 1}`, pos: i ? (i < 5 ? 'D' : i < 9 ? 'M' : 'F') : 'G' }));
+  return { ...m, venue: 'Demo Arena', referee: '', ht: null, periods: [], events: m.sport === 'football' ? ev : [],
+    stats: m.state === 'pre' || m.sport !== 'football' ? [] : [['Ball Possession', '54%', '46%'], ['Total Shots', 12, 9], ['Shots on Goal', 5, 3], ['Corner Kicks', 6, 4], ['Fouls', 11, 13], ['Yellow Cards', 1, 2]].map(([type, h, a]) => ({ type, h, a })),
+    lineups: m.sport === 'football' ? [{ side: 'h', formation: '4-3-3', coach: 'Coach A', xi: xi('Player'), subs: [] }, { side: 'a', formation: '4-4-2', coach: 'Coach B', xi: xi('Player'), subs: [] }] : [] };
+}
+function evIcon(e) {
+  const t = e.type.toLowerCase(), d = e.detail.toLowerCase();
+  if (t === 'goal') return d.includes('missed') ? ['<i class="ei miss"></i>', T('missed_pen')] : ['<i class="ei goal"></i>', d.includes('own') ? T('own_goal') : d.includes('penalty') ? T('penalty') : T('goal')];
+  if (t === 'card') return d.includes('red') || d.includes('second') ? ['<i class="ei red"></i>', T('red')] : ['<i class="ei yel"></i>', T('yellow')];
+  if (t === 'subst') return ['<i class="ei sub">⇅</i>', T('sub_on')];
+  if (t === 'var') return ['<i class="ei var">VAR</i>', 'VAR'];
+  return ['<i class="ei"></i>', e.detail];
+}
+const numOf = v => { const n = parseFloat(String(v ?? '').replace('%', '')); return isNaN(n) ? 0 : n; };
+function matchHtml(m, demo, updated) {
+  const big = u => safeUrl(u) ? `<img src="${safeUrl(u)}" alt="" referrerpolicy="no-referrer" width="48" height="48">` : '<i></i>';
+  const st = m.state === 'live' ? `<span class="mlive">${esc(m.elapsed != null ? m.elapsed + "'" : (m.short || T('live')))}</span>`
+    : m.state === 'post' ? `<span>${esc(m.short === 'FT' ? T('ended') : m.short)}</span>` : `<span>${esc(isNaN(new Date(m.start)) ? '' : new Intl.DateTimeFormat(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: !S.h24 }).format(new Date(m.start)))}</span>`;
+  let h = (demo ? demoNote() : '') + `<button class="btn back" type="button" id="backBtn">← ${esc(T('back'))}</button>
+  <section class="card mh"><div class="ml">${esc(m.league)}${m.country ? ' · ' + esc(m.country) : ''}</div>
+    <div class="mrow"><div class="mt">${big(m.homeLogo)}<b>${esc(m.home)}</b></div>
+    <div class="msc"><strong>${m.hs ?? '–'} : ${m.as ?? '–'}</strong>${st}${m.ht && m.ht.home != null ? `<small>${esc(T('half_time'))} ${m.ht.home}:${m.ht.away}</small>` : ''}</div>
+    <div class="mt">${big(m.awayLogo)}<b>${esc(m.away)}</b></div></div>
+    ${m.venue || m.referee ? `<div class="mv">${m.venue ? esc(T('venue')) + ': ' + esc(m.venue) : ''}${m.referee ? ' · ' + esc(T('referee')) + ': ' + esc(m.referee) : ''}</div>` : ''}</section>`;
+  if (m.periods && m.periods.length) h += `<section class="card"><h2 class="h18">${esc(T('periods'))}</h2><div class="per" data-cols="${m.periods.length}"><span></span>${m.periods.map(p => `<b>${esc(PER[p.name] || p.name)}</b>`).join('')}
+    <span>${esc(m.home)}</span>${m.periods.map(p => `<span>${p.h ?? '–'}</span>`).join('')}<span>${esc(m.away)}</span>${m.periods.map(p => `<span>${p.a ?? '–'}</span>`).join('')}</div></section>`;
+  if (m.events && m.events.length) h += `<section class="card"><h2 class="h18">${esc(T('events'))}</h2><ol class="evs">${m.events.map(e => {
+      const [ic, lbl] = evIcon(e);
+      return `<li class="${e.side === 'a' ? 'ea' : 'eh'}"><span class="emin">${e.min != null ? esc(e.min + (e.extra ? '+' + e.extra : '') + "'") : ''}</span>${ic}<span class="etx"><b>${esc(e.player)}</b>${e.assist ? `<small>${esc(e.type.toLowerCase() === 'subst' ? '⇄ ' : '')}${esc(e.assist)}</small>` : ''}<small class="muted">${esc(lbl)}</small></span></li>`;
+    }).join('')}</ol></section>`;
+  if (m.stats && m.stats.length) h += `<section class="card"><h2 class="h18">${esc(T('stats'))}</h2>${m.stats.map(s => {
+      const a = numOf(s.h), b = numOf(s.a), tot = a + b || 1;
+      return `<div class="stat"><div class="sl"><b>${esc(s.h ?? 0)}</b><span>${esc(STATS_T()[s.type] || s.type.replace(/_/g, ' '))}</span><b>${esc(s.a ?? 0)}</b></div>
+        <div class="sb"><i data-w="${Math.round(a / tot * 100)}"></i><i data-w="${Math.round(b / tot * 100)}"></i></div></div>`;
+    }).join('')}</section>`;
+  if (m.lineups && m.lineups.length) h += `<section class="card"><h2 class="h18">${esc(T('lineups'))}</h2><div class="lus">${['h', 'a'].map(sd => {
+      const l = m.lineups.find(x => x.side === sd); if (!l) return '<div></div>';
+      return `<div><div class="luh"><b>${esc(sd === 'h' ? m.home : m.away)}</b><span>${esc(l.formation)}</span></div><ol>${l.xi.map(p => `<li><span>${esc(p.n)}</span>${esc(p.name)}</li>`).join('')}</ol>
+        ${l.subs.length ? `<div class="lbl">${esc(T('subs'))}</div><ol class="subs">${l.subs.map(p => `<li><span>${esc(p.n)}</span>${esc(p.name)}</li>`).join('')}</ol>` : ''}
+        ${l.coach ? `<div class="small muted">${esc(T('coach'))}: ${esc(l.coach)}</div>` : ''}</div>`;
+    }).join('')}</div></section>`;
+  if (!(m.events && m.events.length) && !(m.stats && m.stats.length) && !(m.lineups && m.lineups.length) && !(m.periods && m.periods.length)) h += `<div class="empty">${esc(T('no_details'))}</div>`;
+  h += `<div class="meta"><span class="pulse">${esc(T('updated'))} ${esc(fmtTime(new Date(updated)))}</span><span>${esc(T('provider'))}: ${demo ? esc(T('demo')) : 'API-Sports'}</span></div>`;
+  return h;
+}
+async function viewMatch(id, quiet) {
+  const known = seen.get(id);
+  if (!quiet) V.innerHTML = known ? `<div id="mv">${matchHtml({ ...known, events: [], stats: [], lineups: [], periods: [] }, false, Date.now()).replace(/<div class="empty">[^<]*<\/div>/, skel(3))}</div>` : `<div id="mv">${skel(4)}</div>`;
+  try {
+    let m, demo = false, updated = Date.now();
+    if (id.startsWith('demo-') || !(st.server && st.cfg && st.cfg.scores)) {
+      if (!known) throw Object.assign(new Error('nf'), { code: 'nf' });
+      m = demoDetail(known); demo = true;
+    } else {
+      const j = await api('/api/match?id=' + encodeURIComponent(id)); m = j.item; updated = j.updated;
+    }
+    if (st.route !== 'match' || st.matchId !== id) return;
+    $('#mv').innerHTML = matchHtml(m, demo, updated);
+    document.querySelectorAll('#mv [data-w]').forEach(i => i.style.setProperty('--w', i.dataset.w + '%'));
+    document.querySelectorAll('#mv [data-cols]').forEach(g => { g.style.gridTemplateColumns = `minmax(90px,1.6fr) repeat(${+g.dataset.cols}, minmax(30px,1fr))`; });
+    clearInterval(st.timer);
+    if (m.state === 'live') st.timer = setInterval(() => viewMatch(id, true), 60000);
+  } catch (e) { if (st.route === 'match') $('#mv').innerHTML = `<button class="btn back" type="button" id="backBtn">← ${esc(T('back'))}</button>` + errBlock(e); }
+}
 
 /* ---------- auth & profile ---------- */
 let authTab = 'login';
@@ -322,8 +402,12 @@ function setUser(u) {
 function go(r) { if (location.hash !== '#' + r) location.hash = r; else route(); }
 function route() {
   const r = location.hash.slice(1);
-  st.route = ALL.includes(r) ? r : 'live';
   clearInterval(st.timer);
+  if (/^m-[a-z]{2,4}-[\w-]{1,40}$/.test(r)) {
+    st.route = 'match'; st.matchId = r.slice(2);
+    setDrawer(false); renderShell(); viewMatch(st.matchId); window.scrollTo(0, 0); return;
+  }
+  st.route = ALL.includes(r) ? r : 'live';
   setDrawer(false); renderShell();
   ({ live: viewLive, scores: viewScores, leagues: viewLeagues, news: viewNews, profile: viewProfile, settings: viewSettings, privacy: () => viewText('privacy'), about: () => viewText('about') })[st.route]();
   if (st.route === 'live' || st.route === 'scores') st.timer = setInterval(() => (st.route === 'live' ? viewLive(true) : st.dayOff === 0 && viewScores(true)), 30000);
@@ -336,6 +420,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button,a'); if (!t) return;
   if (t.id === 'menuBtn') return setDrawer(true);
   if (t.id === 'closeBtn') return setDrawer(false);
+  if (t.id === 'backBtn') { if (history.length > 1) history.back(); else go('scores'); return; }
   if (t.dataset.sport) { st.sport = t.dataset.sport; st.leagueFilter = ''; return st.route === 'live' ? viewLive() : viewScores(); }
   if (t.dataset.day !== undefined) { st.dayOff = +t.dataset.day; return viewScores(); }
   if (t.id === 'clearLf') { st.leagueFilter = ''; return viewScores(); }
